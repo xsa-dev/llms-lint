@@ -178,23 +178,33 @@ class Integration(unittest.TestCase):
     def test_help_is_opt_in_and_scoped(self):
         self.fixture('good')
         (self.root / 'README.md').write_text('```sh\nalpha sync --extra --fast\nbeta --extra --fast\n```\n')
-        marker = self.root.parent / 'calls'
-        env = dict(PATH=f'{marker.parent}:{os.environ["PATH"]}', CALLS=str(marker))
-        for name, help_text in [('alpha', 'sync --extra'), ('beta', 'fetch')]:
-            exe = marker.parent / name
-            exe.write_text('#!/bin/sh\n' + f'echo "{name} $*" >> "$CALLS"\n' +
-                           '[ "$#" = 1 ] && [ "$1" = --help ] || exit 3\n' +
-                           f'echo "{help_text}"\n')
-            exe.chmod(0o755)
-        self.assertEqual(self.report(0, **env)['findings'], [])
-        self.assertFalse(marker.exists())
-        args = ('--bin', f'alpha={marker.parent}/alpha', '--bin', f'beta={exe}')
-        item, = self.report(1, *args, **env)['findings']
+        self.assertEqual(self.report(0)['findings'], [])
+        alpha = self.root.parent / 'alpha help=1.txt'
+        alpha.write_text('Commands:\n  sync  Sync files\n  --extra=VALUE  Extra option\n')
+        (self.root / 'beta.txt').write_text('fetch --other')
+        args = ('--bin', f'alpha={alpha}', '--bin', 'beta=beta.txt')
+        item, = self.report(1, *args)['findings']
         self.assertEqual((item['line'], item['target']), (3, '--extra'))
-        self.assertCountEqual(marker.read_text().splitlines(), ['alpha --help', 'beta --help'])
-        exe.write_text('#!/bin/sh\nexit 7\n')
-        self.invoke(2, '--bin', f'beta={exe}')
-        self.invoke(2, '--bin', f'beta={exe}.absent')
+        self.assertEqual(self.report(0, *args, '--bin', f'beta={alpha}')['findings'], [])
+
+    def test_bin_never_executes(self):
+        marker = self.root / 'called'
+        exe = self.root / 'program'
+        exe.write_text('#!/bin/sh\ntouch called\n')
+        exe.chmod(0o755)
+        for path in (exe, BINARY, self.root, 'missing.txt'):
+            with self.subTest(path=path):
+                self.assertEqual(self.invoke(2, '--json', '--bin', f'app={path}'), '')
+                self.assertFalse(marker.exists())
+
+    def test_invalid_help_text(self):
+        path = self.root / 'help.txt'
+        for data in (b'', b'  \n', b'\xff', b'abc\x00def', b'#!/bin/sh\nexit 0'):
+            path.write_bytes(data)
+            self.invoke(2, '--bin', 'app=help.txt')
+        path.write_text('Usage: app --ok')
+        for value in ('app=', '=help.txt', 'a b=help.txt', 'app', '--strict'):
+            self.invoke(2, '--bin', value)
 
 
 if __name__ == '__main__':

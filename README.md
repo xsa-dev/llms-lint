@@ -39,13 +39,16 @@ The scan respects .gitignore and skips .git, node_modules, target, dist, build, 
 ./llms-lint --max-tokens 8000 --dup-threshold 0.30 .
 ```
 
-By default, llms-lint never runs the commands it reads. To supplement the static index, pass `--bin name=cmd` once per trusted executable. For example:
+### Import CLI help without running programs
+
+As of 0.2.0, `--bin name=FILE` reads a saved help file instead of launching a program. **Migration:** replace the old executable path with a plain UTF-8 text file. Capture help separately from a trusted installation, or use a reviewed snapshot in CI.
 
 ```sh
-./llms-lint --bin llms-lint=./llms-lint .
+./llms-lint --help > llms-lint-help.txt
+./llms-lint --bin llms-lint=llms-lint-help.txt .
 ```
 
-The value after the equals sign must be a single executable name or path, without arguments. llms-lint runs it directly with `--help` and a five-second timeout. **Only use trusted programs.** There is no shell, but the child process is not sandboxed.
+Relative file paths resolve from your working directory, not the scanned repository. Repeat `--bin` to load more files. Each file supplements only its named command. Missing, empty, binary, or executable files cause exit code 2. Refresh snapshots when the CLI changes.
 
 ## Interpret findings
 
@@ -75,7 +78,7 @@ A completed scan writes one JSON object to stdout. Check **docs_checked** as wel
 | --- | --- |
 | 0 | No errors and, in strict mode, no warnings. |
 | 1 | At least one error, or a warning with `--strict`. |
-| 2 | Invalid arguments, a filesystem error, or a failed help command. |
+| 2 | Invalid arguments, a filesystem error, or an invalid help file. |
 
 Use `--no-color` or set NO_COLOR for plain text. Run `--help` for options or `--version` for the installed version.
 

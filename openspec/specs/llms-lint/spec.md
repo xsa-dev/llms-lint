@@ -39,8 +39,12 @@ The utility SHALL check inline commands and fenced bash, sh, shell, zsh, and con
 - **WHEN** a local command contains an unknown subcommand and an unknown short flag and an external command contains the same arguments
 - **THEN** two errors are reported for the local command only
 
-### Requirement: Explicit help invocation
-The utility SHALL operate without network access and without running programs by default. Each explicitly supplied `--bin name=cmd` adds a local command name and supplements its index of flags and subcommands with the output of running cmd with the `--help` argument. Document text is never executed.
+### Requirement: Offline help import
+The utility SHALL operate without network access or child processes. Each repeatable `--bin name=FILE` imports saved UTF-8 help for one command, relative to the working directory unless an absolute path is given. Imports supplement the static index without executing programs.
+
+#### Scenario: Invalid help source
+- **WHEN** a missing, empty, executable, binary or malformed help file is supplied
+- **THEN** the utility returns 2, writes a diagnostic to stderr and does not run the file
 
 #### Scenario: Two programs
 - **WHEN** two different names are specified and only the first program's help output lists an additional flag absent from the source code

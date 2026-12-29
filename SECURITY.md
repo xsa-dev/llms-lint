@@ -8,8 +8,8 @@ Include the affected version or commit, operating system, command line, expected
 
 ## Running llms-lint safely
 
-The default scan reads local files. It does not execute examples found in documentation. Treat the output as potentially sensitive because it can contain file paths and text from the repository.
+The scanner only reads local files. It does not run other programs, including commands mentioned in documentation. Treat the output as potentially sensitive because it can contain file paths and text from the repository.
 
-- Only pass trusted executables to `--bin`. The program runs with your permissions and receives `--help` as its only argument. The five-second timeout is not a sandbox.
-- In CI, do not let an untrusted checkout choose an executable or control the executable search path. Prefer the default static scan for pull requests from forks.
+- Since 0.2.0, `--bin` accepts saved help text, not executable paths. Capture help separately from a trusted installation. Never run an untrusted binary to generate a snapshot.
+- Use reviewed snapshots in CI. Untrusted or outdated help text can hide invalid flags.
 - Directory traversal uses the standard filesystem service and does not descend into directory symlinks. No package is granted native calls. This is not a sandbox: run scans with read-only access to untrusted checkouts.

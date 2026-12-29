@@ -32,7 +32,7 @@ jobs:
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
 
       - name: Scan source before building
-        run: blood-scanner scan . --min-score 97 --fail-on-severity high
+        run: blood-scanner scan . --min-score 100 --fail-on-severity high
 
       - name: Check, test and build offline
         run: |

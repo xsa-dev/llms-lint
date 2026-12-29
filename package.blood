@@ -1,6 +1,6 @@
 Package {
     name: "llmslint"
-    version: "0.1.0"
+    version: "0.2.0"
     toolchain: "0.0.26"
     entry: "llmslint.main"
     deps: []

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+- **Breaking:** `--bin name=FILE` imports saved UTF-8 help. The linter no longer starts subprocesses. Replace executable paths with help snapshots.
 
 - Traverse directories through the standard filesystem service without granting native calls to dependencies. Retain the pure pattern-matching routines from Blood under the MIT license.
 - Add regression tests for nested ignore files, glob patterns, escaped characters, and symbolic links.
