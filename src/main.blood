@@ -60,7 +60,7 @@ priv fn load_help(bins: Vec<str>, mut idx: Index) -> bool needs { std.sys.Proces
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemProcess, std.sys.Clock.Live } {
         let opts = cli.parse_versioned<Options>("llms-lint", VERSION, std.os.args()) catch {
             cli.Usage { message, code, .. } => {
                 if code == 0 {
