@@ -31,7 +31,7 @@ Pass a repository directory as the positional argument. It defaults to the curre
 The scan respects .gitignore and skips .git, node_modules, target, dist, build, and .venv directories. Use `--docs` to **replace** the defaults with a comma-separated list of paths or globs. Quote the list so your shell passes it through unchanged. Empty entries and patterns starting with a dash are rejected. Prefix a dash-leading filename with ./ to treat it as a path.
 
 ```sh
-./llms-lint --strict --docs 'README.md,openspec/**/*.md'
+./llms-lint --strict --docs 'README.md,openspec/specs/**/*.md'
 ./llms-lint --max-tokens 8000 --dup-threshold 0.30 .
 ```
 
