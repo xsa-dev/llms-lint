@@ -38,25 +38,12 @@ checked 2 docs against 4 files in 0.16 ms (211 est. tokens, exit 1)
 Вывод ./llms-lint --no-color для tskview, затем quiet-md. Полного локального checkout anomalyco/blood не обнаружено.
 
 ```text
-README.md:25 dead-path design.md Path not found relative to document or repository root
-README.md:25 dead-path proposal.md Path not found relative to document or repository root
-README.md:25 dead-path tasks.md Path not found relative to document or repository root
-README.md:61 dead-path build/tskview Path not found relative to document or repository root
 README.md:25  [dead-path]  design.md (Path not found relative to document or repository root)
 README.md:25  [dead-path]  proposal.md (Path not found relative to document or repository root)
 README.md:25  [dead-path]  tasks.md (Path not found relative to document or repository root)
 README.md:61  [dead-path]  build/tskview (Path not found relative to document or repository root)
 
 checked 1 docs against 183 files in 5.55 ms (4433 est. tokens, exit 1)
-AGENTS.md:18 dead-path fuzz_tests.rs Path not found relative to document or repository root
-AGENTS.md:22 dead-path theme.rs Path not found relative to document or repository root
-AGENTS.md:29 dead-path origin/main Path not found relative to document or repository root
-AGENTS.md:37 dead-path target/quick Path not found relative to document or repository root
-AGENTS.md:54 dead-path Quiet.md Path not found relative to document or repository root
-AGENTS.md:57 dead-path compose.py Path not found relative to document or repository root
-README.md:142 dead-path Quiet.md Path not found relative to document or repository root
-skills/quiet-md/SKILL.md:54 dead-path Quiet.md/工作/周报 Path not found relative to document or repository root
-skills/quiet-md/SKILL.md:140 dead-path .quiet/ Path not found relative to document or repository root
 AGENTS.md:18  [dead-path]  fuzz_tests.rs (Path not found relative to document or repository root)
 AGENTS.md:22  [dead-path]  theme.rs (Path not found relative to document or repository root)
 AGENTS.md:29  [dead-path]  origin/main (Path not found relative to document or repository root)
