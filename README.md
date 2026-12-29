@@ -98,4 +98,4 @@ Pass another repository to the smoke test to check report consistency without re
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the adapted Blood glob matcher.

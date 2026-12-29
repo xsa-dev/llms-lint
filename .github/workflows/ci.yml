@@ -32,16 +32,11 @@ jobs:
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
 
       - name: Scan source before building
-        run: blood-scanner scan . --min-score 94 --fail-on-severity high
-
-      - name: Fetch dependencies and verify lockfile
-        run: |
-          blood --version
-          blood pkg fetch
-          git diff --exit-code -- package.lock
+        run: blood-scanner scan . --min-score 97 --fail-on-severity high
 
       - name: Check, test and build offline
         run: |
+          blood --version
           blood --frozen check
           blood --frozen lint
           blood --frozen test

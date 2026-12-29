@@ -113,6 +113,62 @@ class Integration(unittest.TestCase):
         self.assertEqual(self.report(0)['docs_checked'], 2)
         self.assertEqual(self.report(0, '--docs', 'notes/*.md,notes/guide.md')['docs_checked'], 1)
 
+    def make_docs(self, *names):
+        for name in names:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('[missing](gone.md)')
+
+    def assert_docs(self, pattern, *expected):
+        data = self.report(1 if expected else 0, '--docs', pattern)
+        self.assertEqual(data['docs_checked'], len(expected))
+        self.assertCountEqual([item['file'] for item in data['findings']], expected)
+
+    def test_gitignore_nested(self):
+        self.make_docs('root.md', 'local.md', 'notes/root.md', 'notes/local.md',
+                       'notes/sub/local.md', 'notes/keep.md', 'notes/sub/keep.md',
+                       'notes/drop.md', 'other/keep.md')
+        (self.root / '.gitignore').write_text('/root.md\nkeep.md\ndrop.md\n')
+        (self.root / 'notes/.gitignore').write_text('/local.md\n!/keep.md\n!drop.md\ndrop.md\n')
+        self.assert_docs('**/*.md', 'local.md', 'notes/root.md', 'notes/sub/local.md',
+                         'notes/keep.md')
+
+    def test_gitignore_patterns(self):
+        self.make_docs('!bang.md', '#hash.md', 'bang.md', 'hash.md', 'cache.md',
+                       'sub/cache.md/page.md', 'docs/v1.md', 'docs/sub/deep/v2.md',
+                       'docs/sub/v3.md', 'other/v1.md')
+        (self.root / '.gitignore').write_text(
+            '\\!bang.md\n\\#hash.md\ncache.md/\ndocs/**/v[1-2].md\n')
+        self.assert_docs('**/*.md', 'bang.md', 'hash.md', 'cache.md',
+                         'docs/sub/v3.md', 'other/v1.md')
+
+    def test_gitignore_encoding_and_classes(self):
+        self.make_docs('skip.md', 'a1.md', 'ax.md', 'x.tmp', 'y.log', 'dir/ok.md')
+        (self.root / '.gitignore').write_bytes(
+            b'\xef\xbb\xbf/skip.md   \r\na[[:digit:]].md\r\n*.{tmp,log}\r\n')
+        self.assert_docs('**/*.md,*.tmp,*.log', 'ax.md', 'dir/ok.md')
+
+    def test_skip_symlinks(self):
+        self.make_docs('notes/page.md')
+        (self.root / 'alias.md').symlink_to('notes/page.md')
+        (self.root / 'alias').symlink_to('notes')
+        (self.root / 'notes/loop').symlink_to('..')
+        self.assert_docs('**/*.md', 'notes/page.md')
+
+    def test_docs_globs(self):
+        self.make_docs('a.md', 'notes/a.md', 'notes/b.md', 'notes/long.md', 'notes/sub/a.md')
+        for pattern, expected in [
+            ('*.md', ['a.md']),
+            ('./a.md', ['a.md']),
+            ('/a.md', []),
+            ('notes/*.md', ['notes/a.md', 'notes/b.md', 'notes/long.md']),
+            ('notes/?.md', ['notes/a.md', 'notes/b.md']),
+            ('notes/**/[a-b].md', ['notes/a.md', 'notes/b.md', 'notes/sub/a.md']),
+            ('**/a.md,notes/a.md', ['a.md', 'notes/a.md', 'notes/sub/a.md']),
+        ]:
+            with self.subTest(pattern=pattern):
+                self.assert_docs(pattern, *expected)
+
     def test_json_damage(self):
         (self.root / 'AGENTS.md').write_bytes(b'\xff `open')
         (self.root / 'README.md').write_text('[bad](a"b.md)')

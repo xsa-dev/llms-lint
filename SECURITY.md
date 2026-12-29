@@ -12,4 +12,4 @@ The default scan reads local files. It does not execute examples found in docume
 
 - Only pass trusted executables to `--bin`. The program runs with your permissions and receives `--help` as its only argument. The five-second timeout is not a sandbox.
 - In CI, do not let an untrusted checkout choose an executable or control the executable search path. Prefer the default static scan for pull requests from forks.
-- The Blood walk dependency has native-code access for filesystem traversal. Review changes to its permissions and locked revision before updating it.
+- Directory traversal uses the standard filesystem service and does not descend into directory symlinks. No package is granted native calls. This is not a sandbox: run scans with read-only access to untrusted checkouts.

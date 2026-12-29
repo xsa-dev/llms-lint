@@ -5,7 +5,7 @@ priv fn scan_selected(path: str, name: str, masks: Vec<str>) -> bool {
         return name == "AGENTS.md" || name == "SKILL.md" || path == "README.md" || path == "llms.txt" || path == "llms-full.txt"
     }
     for mask in masks {
-        if walk.glob_at(mask, 0, path, 0, .Sensitive) { return true }
+        if path_matches(mask, path) { return true }
     }
     false
 }
@@ -87,42 +87,110 @@ priv fn scan_manifest(mut idx: Index, name: str, text: str) {
     }
 }
 
-pub fn scan(root: str, docs: str) -> Index needs { std.sys.Fs } fails { std.sys.IoError } {
-    if std.sys.Fs.stat(root)?.kind != .Dir { fail std.sys.IoError { kind: .NotDir, path: root.clone() } }
-    let excludes: Vec<walk.Glob> = []
-    for dir in [".git", "node_modules", "target", "dist", "build", ".venv"] {
-        excludes.push(walk.Glob.parse("$dir/"))
+priv struct IgnoreRule {
+    pattern: str,
+    offset: u64,
+    anchored: bool,
+    dir_only: bool,
+    negated: bool,
+}
+
+priv fn add_ignore(text: str, offset: u64, mut rules: Vec<IgnoreRule>) {
+    let first = true
+    let remaining: u64 = 65536
+    for raw in text.lines() {
+        let begin: u64 = if first && raw.len() >= 3 && raw.byte(0) == 239 && raw.byte(1) == 187 && raw.byte(2) == 191 { 3 } else { 0 }
+        first = false
+        let end = raw.len()
+        while end > begin && raw.byte(end - 1) == ' ' && !trailing_bs_odd(raw, begin, end - 1) { end -= 1 }
+        if end == begin || raw.byte(begin) == '#' { continue }
+        let negated = raw.byte(begin) == '!'
+        if negated { begin += 1 }
+        let line = raw[begin..end].clone()
+        let variants: Vec<str> = if remaining > 0 && line.contains("{") { expand_braces(line) } else { [line.clone()] }
+        if variants.len() > 1 { remaining -= std.num.min(remaining, variants.len()) }
+        for variant in variants {
+            let start: u64 = if variant.starts_with("/") { 1 } else { 0 }
+            let dir_only = variant.ends_with("/")
+            let stop = if dir_only { variant.len() - 1 } else { variant.len() }
+            if stop <= start || trailing_bs_odd(variant, start, stop) { continue }
+            let pattern = variant[start..stop].clone()
+            let anchored = start == 1 || pattern.contains("/")
+            rules.push(IgnoreRule { pattern: move pattern, offset, anchored, dir_only, negated })
+        }
     }
-    let tree = walk.Walk.new(walk.Options {
-        roots: [std.path.OsPath.from_str(root)], hidden: true, gitignore: .Always,
-        ignore: walk.IgnoreOptions { no_ignore_dot: true, no_ignore_global: true, no_ignore_parent: true, no_ignore_exclude: true },
-        excludes: move excludes,
-    })
+}
+
+priv fn ignored(rules: Vec<IgnoreRule>, path: str, name: str, is_dir: bool) -> bool {
+    if is_dir && (name == ".git" || name == "node_modules" || name == "target" || name == "dist" || name == "build" || name == ".venv") { return true }
+    let i = rules.len()
+    while i > 0 {
+        i -= 1
+        if rules[i].dir_only && !is_dir { continue }
+        let matches = if rules[i].anchored {
+            path_matches(rules[i].pattern, path[rules[i].offset..path.len()])
+        } else { path_matches(rules[i].pattern, name) }
+        if matches { return !rules[i].negated }
+    }
+    false
+}
+
+// A restore frame removes directory-local rules after all its children have been visited.
+priv struct Frame {
+    path: str = "",
+    restore: bool,
+    mark: u64 = 0,
+}
+
+pub fn scan(root: str, docs: str) -> Index needs { std.sys.Fs } fails { std.sys.IoError } {
     let masks: Vec<str> = []
     if !docs.is_empty() {
         for mask in docs.split(",") { masks.push(std.path.normalize(mask.trim())) }
     }
     let idx = Index {}
-    loop {
-        let .Some(entry) = tree.next() else { break }
-        let path = entry.rel.to_str_lossy()
-        let name = entry.name.to_str_lossy()
-        let _ = idx.paths.insert(path.clone())
-        if entry.kind == .Dir && path == "apps/$name" { let _ = idx.bins.insert(name.clone()) }
-        if entry.kind != .File { continue }
-        idx.files += 1
-        if scan_selected(path, name, masks) {
-            idx.docs.push(path)
+    let rules: Vec<IgnoreRule> = []
+    let stack: Vec<Frame> = [Frame { restore: false }]
+    while !stack.is_empty() {
+        let .Ok(frame) = try stack.pop() else { break }
+        if frame.restore {
+            rules.truncate(frame.mark)
             continue
         }
-        let manifest = name == "package.blood" || name == "Cargo.toml" || name == "package.json"
-        if !manifest && !scan_source(name) { continue }
-        let bytes = std.sys.Fs.read(entry.path.to_str_lossy())?
-        let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => continue }
-        if text.contains("\0") { continue }
-        if manifest { scan_manifest(mut idx, name, text) } else { scan_tokens(mut idx, text) }
+        let dir = std.path.join(root, frame.path)
+        let entries = std.sys.Fs.list(dir)?
+        for entry in entries {
+            if entry.name != ".gitignore" || entry.kind != .File { continue }
+            let raw = std.sys.Fs.read(std.path.join(dir, entry.name))?
+            stack.push(Frame { restore: true, mark: rules.len() })
+            let offset = if frame.path.is_empty() { 0 } else { frame.path.len() + 1 }
+            add_ignore(std.text.from_utf8_lossy(raw), offset, mut rules)
+            break
+        }
+        for entry in entries {
+            let name = entry.name
+            let path = std.path.join(frame.path, name)
+            let is_dir = entry.kind == .Dir
+            if ignored(rules, path, name, is_dir) { continue }
+            let _ = idx.paths.insert(path.clone())
+            if entry.kind == .Dir && path == "apps/$name" { let _ = idx.bins.insert(name.clone()) }
+            if is_dir {
+                stack.push(Frame { path: move path, restore: false })
+                continue
+            }
+            if entry.kind != .File { continue }
+            idx.files += 1
+            if scan_selected(path, name, masks) {
+                idx.docs.push(path)
+                continue
+            }
+            let manifest = name == "package.blood" || name == "Cargo.toml" || name == "package.json"
+            if !manifest && !scan_source(name) { continue }
+            let bytes = std.sys.Fs.read(std.path.join(root, path))?
+            let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => continue }
+            if text.contains("\0") { continue }
+            if manifest { scan_manifest(mut idx, name, text) } else { scan_tokens(mut idx, text) }
+        }
     }
-    if tree.all_errors().len > 0 { fail std.sys.IoError { kind: .Denied, path: tree.all_errors()[0].clone() } }
     idx.docs.sort_by { a, b =>
         if a == b { .Equal } else if a == "README.md" || (b != "README.md" && a < b) { .Less } else { .Greater }
     }
