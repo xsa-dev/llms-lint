@@ -63,6 +63,16 @@ class Integration(unittest.TestCase):
             for item in items:
                 self.assertIn(item['rule'], text)
 
+    def test_templates_and_dedup(self):
+        self.fixture('good')
+        (self.root / 'README.md').write_text(
+            '[a](#here) [b](https://example.org/a) [c](mailto:a@example.org)\n'
+            '`atlas --help` `.md` `~/tmp/file.md` `$HOME/a.md` `src/…/a.md` `<path>/a`\n'
+            '[a](gone.md) `gone.md` `other.md`\n')
+        items = self.report(1)['findings']
+        self.assertEqual([(i['line'], i['target']) for i in items],
+                         [(3, 'gone.md'), (3, 'other.md')])
+
     def test_budget(self):
         (self.root / 'README.md').write_bytes(b'x' * 203)
         args = ('--max-tokens',)

@@ -8,7 +8,7 @@ priv fn check_path_shape(s: str) -> bool {
     if s.contains("/") { return true }
     let extensions: Vec<str> = [".blood", ".bl", ".rs", ".ts", ".js", ".py", ".go", ".md", ".txt", ".toml", ".json", ".yaml", ".yml", ".sh"]
     for suffix in extensions {
-        if s.ends_with(suffix) { return true }
+        if s != suffix && s.ends_with(suffix) { return true }
     }
     false
 }
@@ -46,6 +46,8 @@ priv fn check_reference(root: str, idx: Index, file: str, event: Event, text: st
     let end = std.num.min(text.find("?") ?? text.len(), text.find("#") ?? text.len())
     let path = text[0..end].clone()
     if path.is_empty() || path.contains("<") || path.contains("*") || path.contains("{") { return }
+    // Home-relative examples and ellipses do not identify a repository file.
+    if path.starts_with("~/") || path.starts_with("$$HOME/") || path.contains("…") || path.contains(".../") { return }
     if event.kind == "link" || check_path_shape(path) {
         let parent = std.path.parent(file) ?? "."
         let relative = if path.starts_with("/") { path[1..path.len()].clone() } else { std.path.join(parent, path) }
