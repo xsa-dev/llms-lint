@@ -1,0 +1,39 @@
+namespace llmslint
+
+pub struct Index {
+    pub paths: Set<str> = Set.new(),
+    pub bins: Set<str> = Set.new(),
+    pub words: Set<str> = Set.new(),
+    pub literals: Set<str> = Set.new(),
+    pub hints: Set<str> = Set.new(),
+    pub files: u64 = 0,
+    pub docs: Vec<str> = [],
+}
+
+pub struct Doc {
+    pub file: str,
+    pub tokens: u64 = 0,
+    pub events: Vec<Event> = [],
+    pub blocks: Vec<Block> = [],
+}
+
+pub struct Event {
+    pub kind: str,
+    pub text: str,
+    pub line: u64,
+}
+
+pub struct Block {
+    pub text: str,
+    pub line: u64,
+}
+
+@derive(std.Json)
+pub struct Finding {
+    pub file: str,
+    pub line: Option<u64>,
+    pub rule: str,
+    pub severity: str,
+    pub target: str,
+    pub message: str,
+}
