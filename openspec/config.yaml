@@ -1,8 +1,7 @@
 schema: spec-driven
 
 context: |
-  Language: Russian
-  All artifacts must be written in Russian.
+  Write all artifacts in English.
   Keep OpenSpec structural headings and SHALL/MUST keywords in English.
 
 # Per-artifact rules (optional)

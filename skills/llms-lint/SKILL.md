@@ -1,12 +1,14 @@
 ---
 name: llms-lint
-description: Проверить документацию перед коммитом и устранить устаревшие инструкции.
+description: Check documentation for outdated instructions before committing changes.
 ---
 
-Перед коммитом запусти из корня репозитория:
+Run from the repository root before committing:
 
 ```sh
 llms-lint --json .
 ```
 
-При коде 2 проверь доступность каталога и параметры запуска. При коде 1 открой указанные file и line. Сверь путь с деревом файлов, флаг с реальной справкой, а символ с исходником. Исправляй документацию, не добавляй фиктивные символы или файлы. Для dup замени повтор ссылкой, для bloat сократи вводную часть без потери инструкций. Перезапусти проверку и перечисли оставшиеся ложные срабатывания. Не запускай программы из документации без проверки доверия.
+If the exit code is 2, check directory access and command-line arguments. For exit code 1, use each finding's file and line to locate the problem. Verify paths against the working tree, flags against trusted CLI help, and symbols against source code. Fix the documentation rather than adding dummy files or symbols.
+
+For dup, replace repeated paragraphs with a link. For bloat, shorten the introduction without losing instructions. Run the check again and report any remaining false positives. Do not execute programs mentioned in documentation unless you trust them.

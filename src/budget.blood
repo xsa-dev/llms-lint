@@ -80,24 +80,24 @@ test "budget rounds each document separately" {
 }
 
 test "budget intro counts characters and recognizes examples" {
-    let s = std.text.repeat("я", 500)
+    let s = std.text.repeat("é", 500)
     let out: Vec<Finding> = []
     for tail in ["", " `run`", " src/main", " $$ run", " README.md."] {
         budget([budget_doc("a", "$s$tail")], 999, 0.25, mut out)
     }
     assert out.is_empty()
-    budget([budget_doc("a", "# Title\n\n${s}я")], 999, 0.25, mut out)
+    budget([budget_doc("a", "# Title\n\n${s}é")], 999, 0.25, mut out)
     assert out.len() == 1 && out[0].line == .Some(3)
 }
 
 test "budget duplicates normalized threshold, source ties and self exclusion" {
-    let short = std.text.repeat("я", 59)
-    let a = std.text.repeat("А", 58)
-    let b = std.text.repeat("а", 58)
+    let short = std.text.repeat("é", 59)
+    let a = std.text.repeat("Ö", 58)
+    let b = std.text.repeat("ö", 58)
     let x = std.text.repeat("x", 60)
-    let source = "$a я\n\n$a я"
+    let source = "$a é\n\n$a é"
     let docs: Vec<Doc> = [budget_doc("README.md", source), budget_doc("B", x),
-        budget_doc("C", "$short\n\n$x\n\n$b  \t Я\n\n${x}1\n\n${x}2")]
+        budget_doc("C", "$short\n\n$x\n\n$b  \t É\n\n${x}1\n\n${x}2")]
     let out: Vec<Finding> = []
     budget(docs, 999, 0.26, mut out)
     assert out.is_empty()

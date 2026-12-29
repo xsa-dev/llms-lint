@@ -1,6 +1,6 @@
-# Приёмка llms-lint 0.1.0
+# llms-lint 0.1.0 acceptance report
 
-Linux arm64, Apple M1 Max, Blood 0.0.26. Размер бинарника **1 191 424 байта**. Из динамических библиотек нужен только системный runtime libc и загрузчик. При первой сборке Blood предупредил о возможной ошибке векторизации Clang 23.1.5. Тесты на этой машине прошли, для распространения рекомендуется пересборка исправленным Clang.
+Linux arm64, Apple M1 Max, Blood 0.0.26. The **1,191,424-byte** executable requires only the system C library and dynamic loader. During the initial build, Blood warned about a potential vectorization bug in Clang 23.1.5. The tests passed on this machine. Rebuild with a patched Clang before distributing the binary.
 
 ```sh
 cd ~/Work/llms-lint
@@ -15,11 +15,11 @@ python3 tests/smoke.py ../tskview
 python3 tests/smoke.py ../Soft/quiet-md
 ```
 
-12 тестов Blood, 8 интеграционных, check и lint прошли. Самопроверка завершилась с кодом 0. Проверка README и всех четырёх OpenSpec-документов с --strict тоже прошла.
+All 12 Blood tests and 8 integration tests passed. Both check and lint passed. The self-check returned 0. Strict mode also passed on the README and all four OpenSpec documents.
 
-## Фикстуры
+## Fixtures
 
-Отдельные запуски на подготовленных шаблонах из tests, без суффикса .in. Время измерено самой программой, без старта процесса и печати. Это не средние значения.
+Each run used a separate repository generated from the templates in tests with the .in suffix removed. The reported times are individual measurements, not averages. They exclude process startup and output.
 
 ```text
 checked 1 docs against 3 files in 0.10 ms (20 est. tokens, exit 0)
@@ -33,9 +33,9 @@ README.md:10  [dead-symbol]  Mod::parse (Identifier not found in source)
 checked 2 docs against 4 files in 0.16 ms (211 est. tokens, exit 1)
 ```
 
-## Реальные репозитории
+## Real repositories
 
-Вывод ./llms-lint --no-color для tskview, затем quiet-md. Полного локального checkout anomalyco/blood не обнаружено.
+Output of ./llms-lint --no-color for tskview, followed by quiet-md. No full local checkout of anomalyco/blood was available.
 
 ```text
 README.md:25  [dead-path]  design.md (Path not found relative to document or repository root)
@@ -57,6 +57,6 @@ skills/quiet-md/SKILL.md:140  [dead-path]  .quiet/ (Path not found relative to d
 checked 3 docs against 2992 files in 178.90 ms (10517 est. tokens, exit 1)
 ```
 
-Это кандидаты для проверки, а не доказанные ошибки. В tskview названия документов OpenSpec приведены без пути к конкретному изменению, а build/tskview создаётся при сборке. В quiet-md origin/main обозначает ветку, Quiet.md может быть названием приложения. Домашние пути и шаблоны с многоточиями исключены после первого прогона.
+These findings need review. In tskview, OpenSpec filenames omit the change directory, and the build produces build/tskview. In quiet-md, origin/main refers to a branch and Quiet.md may refer to the application. After the first run, the checker was updated to skip home-relative paths and patterns containing ellipses.
 
-Другие ограничения: построчный Markdown, неполное понимание кавычек и конвейеров shell, общий статический индекс литералов без привязки к подкомандам, текстовый поиск символов без разрешения имён, оценка токенов по байтам и сравнение нормализованных абзацев без семантики.
+Other limitations include line-based Markdown parsing, partial handling of shell quoting and pipelines, and a shared literal index that does not distinguish subcommands. Symbol lookup matches text without resolving names. Token estimates use byte counts, and duplicate detection compares normalized paragraphs rather than meaning.

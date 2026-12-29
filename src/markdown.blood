@@ -112,13 +112,13 @@ test "markdown physical command lines and fence isolation" {
 }
 
 test "markdown spans and malformed input" {
-    let data = std.bytes.of_str("# Заголовок\n\n`[a](b)` [файл](я(1).md)\n`broken\n")
+    let data = std.bytes.of_str("# Heading\n\n`[a](b)` [file](café(1).md)\n`broken\n")
     data.push(255)
     let doc = parse_doc("b", data)
     assert doc.tokens == data.len() / 4
     assert doc.events.len() == 2
     assert doc.events[0].kind == "inline" && doc.events[0].line == 3
-    assert doc.events[1].text == "я(1).md"
+    assert doc.events[1].text == "café(1).md"
     assert doc.blocks.len() == 1 && doc.blocks[0].line == 3
     assert doc.blocks[0].text.ends_with("�")
 }

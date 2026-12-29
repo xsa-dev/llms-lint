@@ -90,4 +90,4 @@ python3 tests/smoke.py .
 
 Pass another repository to the smoke test to check report consistency without requiring clean documentation.
 
-[Pre-commit instructions for AI agents (in Russian)](skills/llms-lint/SKILL.md)
+[Pre-commit instructions for AI agents](skills/llms-lint/SKILL.md)
