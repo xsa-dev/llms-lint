@@ -1,0 +1,3 @@
+# Atlas
+
+See [source](tool.py#top) and `pkg.parse_new`. Try `atlas run --fast`.

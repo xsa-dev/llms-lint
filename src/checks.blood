@@ -1,0 +1,112 @@
+namespace llmslint
+
+priv fn check_error(file: str, line: u64, rule: str, target: str, message: str) -> Finding {
+    Finding { file: file.clone(), line: .Some(line), rule: rule.clone(), severity: "error", target: target.clone(), message: message.clone() }
+}
+
+priv fn check_path_shape(s: str) -> bool {
+    if s.contains("/") { return true }
+    let extensions: Vec<str> = [".blood", ".bl", ".rs", ".ts", ".js", ".py", ".go", ".md", ".txt", ".toml", ".json", ".yaml", ".yml", ".sh"]
+    for suffix in extensions {
+        if s.ends_with(suffix) { return true }
+    }
+    false
+}
+
+priv fn check_exists(root: str, idx: Index, path: str) -> bool needs { std.sys.Fs } {
+    let rel = std.path.normalize(path)
+    if rel == ".." || rel.starts_with("../") || rel.starts_with("/") { return false }
+    if idx.paths.contains(rel) { return true }
+    // Ignored files may still be legitimate documentation targets.
+    std.sys.Fs.exists(std.path.join(root, rel)) ?? false
+}
+
+priv fn check_ident(s: str) -> bool {
+    if s.is_empty() || std.text.is_ascii_digit(s.byte(0)) { return false }
+    for i in 0..s.len() {
+        if s.byte(i) != '_' && !std.text.is_ascii_alnum(s.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn check_symbol(s: str, idx: Index) -> bool {
+    if s == "foo()" || s == "bar()" { return false }
+    let end = s.find("(") ?? s.len()
+    if end < s.len() && !s.ends_with(")") { return false }
+    let parts = s[0..end].clone().replace("::", ".").split(".")
+    if parts.is_empty() || (parts.len() == 1 && end == s.len()) { return false }
+    for part in parts {
+        if !check_ident(part) { return false }
+    }
+    !idx.words.contains(parts[parts.len() - 1])
+}
+
+priv fn check_reference(root: str, idx: Index, file: str, event: Event, text: str, mut out: Vec<Finding>) needs { std.sys.Fs } {
+    if text.contains("://") || text.starts_with("//") || std.text.ascii_lower_str(text).starts_with("mailto:") { return }
+    let end = std.num.min(text.find("?") ?? text.len(), text.find("#") ?? text.len())
+    let path = text[0..end].clone()
+    if path.is_empty() || path.contains("<") || path.contains("*") || path.contains("{") { return }
+    if event.kind == "link" || check_path_shape(path) {
+        let parent = std.path.parent(file) ?? "."
+        let relative = if path.starts_with("/") { path[1..path.len()].clone() } else { std.path.join(parent, path) }
+        if !check_exists(root, idx, relative) && !check_exists(root, idx, path) {
+            out.push(check_error(file, event.line, "dead-path", path, "Path not found relative to document or repository root"))
+        }
+    } else if check_symbol(text, idx) {
+        out.push(check_error(file, event.line, "dead-symbol", text, "Identifier not found in source"))
+    }
+}
+
+priv struct CheckCommand {
+    name: str = "",
+    first: bool = true,
+}
+
+priv fn check_args(idx: Index, file: str, line: u64, args: Vec<str>, start: u64, mut cmd: CheckCommand, mut out: Vec<Finding>) {
+    if cmd.name.is_empty() { return }
+    for i in start..args.len() {
+        let arg = args[i]
+        if arg == "\\" { break }
+        if arg == "--" || arg.starts_with("#") || arg == "|" || arg == "&&" || arg == ";" {
+            cmd.name = ""
+            break
+        }
+        let first = cmd.first
+        cmd.first = false
+        let flag = arg.starts_with("-")
+        if (!first && !flag) || arg == "-" { continue }
+        let end = if arg.starts_with("--") { arg.find("=") ?? arg.len() } else { arg.len() }
+        let token = arg[0..end].clone()
+        if token == "--help" || token == "-h" || token == "--version" || token == "-V" { continue }
+        if idx.literals.contains(token) || idx.hints.contains("${cmd.name} $token") { continue }
+        let kind = if flag { "flag" } else { "subcommand" }
+        out.push(check_error(file, line, "dead-flag", token, "Unknown $kind for ${cmd.name}"))
+    }
+}
+
+pub fn check_doc(root: str, idx: Index, doc: Doc, mut out: Vec<Finding>) needs { std.sys.Fs } {
+    let cmd = CheckCommand {}
+    for event in doc.events {
+        let text = event.text.trim()
+        if event.kind == "link" {
+            check_reference(root, idx, doc.file, event, text, mut out)
+            continue
+        }
+        let args = std.text.split_whitespace(text)
+        if event.kind == "more" {
+            check_args(idx, doc.file, event.line, args, 0, mut cmd, mut out)
+            continue
+        }
+        cmd = CheckCommand {}
+        if args.is_empty() { continue }
+        let pos: u64 = if args[0] == "$" { 1 } else { 0 }
+        if pos == args.len() { continue }
+        let name = std.path.file_name(args[pos]) ?? args[pos].clone()
+        if idx.bins.contains(name) {
+            cmd.name = name
+            check_args(idx, doc.file, event.line, args, pos + 1, mut cmd, mut out)
+        } else if event.kind == "inline" && (args.len() == 1 || args[0].contains("(")) {
+            check_reference(root, idx, doc.file, event, text, mut out)
+        }
+    }
+}

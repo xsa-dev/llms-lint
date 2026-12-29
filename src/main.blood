@@ -1,0 +1,122 @@
+namespace llmslint
+
+pub const VERSION: str = "0.1.0"
+
+/// Check documentation against local source files.
+@derive(cli.Command)
+pub struct Options {
+    /// Replace the document selection with comma-separated globs.
+    docs: Option<str>,
+    /// Add help from a trusted executable (name=cmd, repeatable).
+    bin: Vec<str>,
+    @cli.Command(default: "12000") max_tokens: u64,
+    @cli.Command(default: "0.25") dup_threshold: str,
+    /// Fail on warnings too.
+    strict: bool,
+    /// Emit one JSON report.
+    json: bool,
+    no_color: bool,
+    @cli.Command(positional: true) path: Option<str>,
+}
+
+priv fn invalid(msg: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("llms-lint: $msg")
+    2
+}
+
+priv fn index_help(name: str, text: str, mut idx: Index) {
+    for token in std.text.split_whitespace(text) {
+        let plain = token.replace(",", "").replace("[", "").replace("]", "")
+        let key = plain.split("=")[0]
+        if !key.is_empty() {
+            let _ = idx.hints.insert("$name $key")
+        }
+    }
+}
+
+priv fn load_help(bins: Vec<str>, mut idx: Index) -> bool needs { std.sys.Process, std.sys.Stdio } {
+    for pair in bins {
+        let pos = pair.find("=") ?? 0
+        if pos == 0 || pos + 1 == pair.len() || pair[0..pos].contains(" ") {
+            std.sys.Stdio.eprintln("expected --bin name=cmd")
+            return false
+        }
+    }
+    for pair in bins {
+        let pos = pair.find("=") ?? 0
+        let name = pair[0..pos].clone()
+        let cmd = std.sys.command(pair[pos+1..pair.len()].clone())
+        cmd.args.push("--help")
+        cmd.timeout_ns = 5000000000
+        let result = std.sys.Process.run(cmd) catch {
+            std.sys.Nonzero { .. } => { return false }
+            std.sys.IoError { .. } => { return false }
+        }
+        let _ = idx.bins.insert(name.clone())
+        index_help(name, result.stdout, mut idx)
+        index_help(name, result.stderr, mut idx)
+    }
+    true
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let opts = cli.parse_versioned<Options>("llms-lint", VERSION, std.os.args()) catch {
+            cli.Usage { message, code, .. } => {
+                if code == 0 {
+                    std.sys.Stdio.write_out(message) catch { std.sys.IoError { .. } => { return 2 } }
+                    return 0
+                }
+                return invalid(message)
+            }
+        }
+        let root = opts.path ?? "."
+        let threshold = std.num.parse_f64(opts.dup_threshold) ?? -1.0
+        if !(threshold >= 0.0 && threshold <= 1.0) {
+            return invalid("--dup-threshold must be in [0,1]")
+        }
+        if opts.docs is .Some(globs) && globs.trim().is_empty() {
+            return invalid("empty --docs")
+        }
+        let start = std.sys.Clock.now()
+        let idx = scan(root, opts.docs ?? "") catch {
+            std.sys.IoError { .. } => { return invalid("cannot scan $root") }
+        }
+        if !load_help(opts.bin, mut idx) {
+            return invalid("failed to load --bin help")
+        }
+        let docs: Vec<Doc> = []
+        let items: Vec<Finding> = []
+        let report = Report { root: root.clone(), docs_checked: idx.docs.len(), files_indexed: idx.files }
+        for file in idx.docs {
+            let data = std.sys.Fs.read(std.path.join(root, file)) catch {
+                std.sys.IoError { .. } => { return invalid("cannot read $file") }
+            }
+            let doc = parse_doc(file, data)
+            check_doc(root, idx, doc, mut items)
+            report.summary.est_tokens_total += doc.tokens
+            docs.push(move doc)
+        }
+        budget(docs, opts.max_tokens, threshold, mut items)
+        collect(mut report, move items)
+        report.elapsed_ms = (std.sys.Clock.now() - start).to_f64() / 1000000.0
+        let code: u8 = if report.summary.errors > 0 || (opts.strict && report.summary.warnings > 0) { 1 } else { 0 }
+        let color = !opts.no_color && std.sys.Env.var("NO_COLOR").is_none() && std.sys.Stdio.is_tty(1)
+        let output = if opts.json { "${std.json.encode(report)}\n" } else { render(report, color, code) }
+        std.sys.Stdio.write_out(output) catch { std.sys.IoError { .. } => { return 2 } }
+        code
+    }
+}
+
+test "cli defaults" {
+    let opts = cli.parse_versioned<Options>("llms-lint", VERSION, []) catch {
+        cli.Usage { .. } => {
+            assert false
+            return
+        }
+    }
+    assert opts.max_tokens == 12000
+    assert opts.dup_threshold == "0.25"
+    assert opts.path.is_none()
+    assert opts.bin.is_empty()
+}

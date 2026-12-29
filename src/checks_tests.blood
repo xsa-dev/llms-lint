@@ -1,0 +1,73 @@
+namespace llmslint
+
+priv fn checks_event(kind: str, text: str, line: u64) -> Event {
+    Event { kind: kind.clone(), text: text.clone(), line: line }
+}
+
+test "checks both path bases and physical fallback" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("repo/docs")?
+        std.sys.write_text("repo/docs/ignored.txt", "")?
+        let idx = Index {}
+        assert idx.paths.insert("root.md")
+        assert idx.paths.insert("docs/local.md")
+        let doc = Doc { file: "docs/AGENTS.md" }
+        for path in ["root.md", "./local.md#top", "../root.md", "ignored.txt", "old.md?x=1#top", "http://host", "https://host", "mailto:a@b", "#top", "<path>/a", "dir/*", "{name}.md"] {
+            doc.events.push(checks_event("link", path, 4))
+        }
+        doc.events.push(checks_event("inline", "lost.bl", 5))
+        doc.events.push(checks_event("inline", "missing/dir", 6))
+        let out: Vec<Finding> = []
+        check_doc("repo", idx, doc, mut out)
+        assert out.len() == 3
+        assert out[0].target == "old.md"
+        assert out[0].line == .Some(4)
+        assert out[1].rule == "dead-path"
+        assert out[2].target == "missing/dir"
+    }
+}
+
+test "checks commands across lines with per-bin hints" {
+    provide { std.sys.MemFs } {
+        let idx = Index {}
+        assert idx.bins.insert("tool")
+        assert idx.bins.insert("other")
+        assert idx.literals.insert("run")
+        assert idx.literals.insert("--ok")
+        assert idx.hints.insert("tool --extra")
+        let doc = Doc { file: "README.md", events: [
+            checks_event("command", "$ tool run \\", 7),
+            checks_event("more", "--old=1 --extra --ok=a=b", 8),
+            checks_event("inline", "tool gone -x --help -h --version -V", 9),
+            checks_event("inline", "foreign gone -x", 10),
+            checks_event("inline", "other --extra --ok", 11),
+        ] }
+        let out: Vec<Finding> = []
+        check_doc(".", idx, doc, mut out)
+        assert out.len() == 4
+        assert out[0].rule == "dead-flag"
+        assert out[0].target == "--old"
+        assert out[0].line == .Some(8)
+        assert out[1].target == "gone"
+        assert out[2].target == "-x"
+        assert out[3].line == .Some(11)
+    }
+}
+
+test "checks last identifier as whole word" {
+    provide { std.sys.MemFs } {
+        let idx = Index {}
+        assert idx.words.insert("parse_new")
+        let doc = Doc { file: "README.md" }
+        for text in ["Mod::parse", "pkg.parse_new", "parse_new()", "foo()", "bar()", "1.2", "https://a.b", "git a.b", "missing(x, y)", "pkg.old"] {
+            doc.events.push(checks_event("inline", text, 9))
+        }
+        let out: Vec<Finding> = []
+        check_doc(".", idx, doc, mut out)
+        assert out.len() == 3
+        assert out[0].rule == "dead-symbol"
+        assert out[0].target == "Mod::parse"
+        assert out[1].target == "missing(x, y)"
+        assert out[2].target == "pkg.old"
+    }
+}

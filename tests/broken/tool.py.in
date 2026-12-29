@@ -1,0 +1,1 @@
+def parse_new(args): return args == ["run", "--fast"]

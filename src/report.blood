@@ -1,0 +1,52 @@
+namespace llmslint
+
+@derive(Copy, std.Json)
+pub struct Summary {
+    pub errors: u64 = 0,
+    pub warnings: u64 = 0,
+    pub est_tokens_total: u64 = 0,
+}
+
+@derive(std.Json)
+pub struct Report {
+    pub version: str = VERSION,
+    pub root: str,
+    pub docs_checked: u64,
+    pub files_indexed: u64,
+    pub elapsed_ms: f64 = 0.0,
+    pub summary: Summary = Summary {},
+    pub findings: Vec<Finding> = [],
+}
+
+priv fn compare_findings(a: Finding, b: Finding) -> Ordering {
+    if a.file != b.file { return std.text.cmp(a.file, b.file) }
+    let x = a.line ?? 0
+    let y = b.line ?? 0
+    if x < y { return .Less }
+    if x > y { return .Greater }
+    if a.rule != b.rule { return std.text.cmp(a.rule, b.rule) }
+    std.text.cmp(a.target, b.target)
+}
+
+pub fn collect(mut report: Report, move items: Vec<Finding>) {
+    items.sort_by { a, b => compare_findings(a, b) }
+    for i in 0..items.len() {
+        if i > 0 && compare_findings(items[i-1], items[i]) == .Equal { continue }
+        if items[i].severity == "error" { report.summary.errors += 1 } else { report.summary.warnings += 1 }
+        report.findings.push(items[i].clone())
+    }
+}
+
+pub fn render(report: Report, color: bool, code: u8) -> str {
+    let s = ""
+    let reset = if color { "\x1b[0m" } else { "" }
+    for item in report.findings {
+        let prefix = if !color { "" } else if item.severity == "error" { "\x1b[31m" } else { "\x1b[33m" }
+        let at = if item.line is .Some(n) { ":$n" } else { "" }
+        s.push("${item.file}$at  $prefix[${item.rule}]$reset  ${item.target} (${item.message})\n")
+    }
+    if !s.is_empty() { s.push("\n") }
+    let ms = std.text.fmt_f64_fixed(report.elapsed_ms, 2)
+    s.push("checked ${report.docs_checked} docs against ${report.files_indexed} files in $ms ms (${report.summary.est_tokens_total} est. tokens, exit $code)\n")
+    s
+}

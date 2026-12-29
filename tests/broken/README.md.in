@@ -1,0 +1,10 @@
+# Atlas
+
+Before submitting changes always check the generated documentation against the current source tree.
+
+[Old](old.md?x=1#top) [Again](old.md)
+```bash
+$ atlas run \
+  --old=1
+```
+Use `Mod::parse` instead of `pkg.parse_new`.

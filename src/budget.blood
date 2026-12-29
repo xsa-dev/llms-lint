@@ -1,0 +1,110 @@
+namespace llmslint
+
+priv fn intro_example(s: str) -> bool {
+    if s.contains("/") || s.contains("\\") || s.count("`") >= 2 { return true }
+    for word in s.split_whitespace() {
+        if word == "$$" || word.starts_with("--") { return true }
+        for ext in [".blood", ".bl", ".rs", ".ts", ".js", ".py", ".go", ".md", ".txt", ".toml", ".json", ".yaml", ".yml", ".sh"] {
+            if word.ends_with(ext) || word.ends_with("$ext.") || word.ends_with("$ext,") || word.ends_with("$ext)") { return true }
+        }
+    }
+    false
+}
+
+priv fn check_intro(doc: Doc, mut out: Vec<Finding>) {
+    let .Some(block) = doc.blocks.get_view(0) else { return }
+    let size = block.text.char_count()
+    if size > 500 && !intro_example(block.text) {
+        out.push(Finding { file: doc.file.clone(), line: .Some(block.line), rule: "bloat", severity: "warn",
+            target: "intro", message: "Introduction has $size characters without a path, command or inline code" })
+    }
+}
+
+pub fn budget(docs: Vec<Doc>, max_tokens: u64, threshold: f64, mut out: Vec<Finding>) {
+    let total: u64 = 0
+    let sources: Map<str, Vec<u64>> = Map.new()
+    for i in 0..docs.len() {
+        total += docs[i].tokens
+        check_intro(docs[i], mut out)
+        let eligible: u64 = 0
+        let unique: Set<str> = Set.new()
+        let counts: Map<u64, u64> = Map.new()
+        let first: Map<u64, u64> = Map.new()
+        let best: u64 = 0
+        let hits: u64 = 0
+        for block in docs[i].blocks {
+            let key = std.text.join(block.text.split_whitespace(), " ").lower()
+            if key.char_count() < 60 { continue }
+            eligible += 1
+            if sources.get_view(key) is .Some(previous) {
+                for j in previous {
+                    let n = (counts.lookup(j) ?? 0) + 1
+                    counts.insert(j, n)
+                    if n == 1 { first.insert(j, block.line) }
+                    if n > hits || (n == hits && j < best) {
+                        hits = n
+                        best = j
+                    }
+                }
+            }
+            let _ = unique.insert(move key)
+        }
+        // Count each current occurrence but index each source paragraph just once.
+        for key in unique.items_view() { sources.push_entry(key.clone(), i) }
+        if hits == 0 { continue }
+        let ratio = hits.to_f64() / eligible.to_f64()
+        if ratio >= threshold {
+            let percent = (hits * 100 + eligible / 2) / eligible
+            out.push(Finding { file: docs[i].file.clone(), line: first.lookup(best), rule: "dup", severity: "warn",
+                target: docs[best].file.clone(), message: "$percent% repeated paragraphs (${docs[i].tokens} est. tokens)" })
+        }
+    }
+    if total > max_tokens {
+        out.push(Finding { file: ".", line: .None, rule: "bloat", severity: "warn", target: "budget",
+            message: "$total est. tokens exceeds limit $max_tokens" })
+    }
+}
+
+priv fn budget_doc(name: str, text: str) -> Doc {
+    parse_doc(name, std.bytes.of_str(text))
+}
+
+test "budget rounds each document separately" {
+    let s = std.text.repeat("a", 203)
+    let docs: Vec<Doc> = [budget_doc("a", s), budget_doc("b", std.text.repeat("b", 203))]
+    let out: Vec<Finding> = []
+    budget(docs, 100, 0.0, mut out)
+    assert out.is_empty()
+    budget(docs, 99, 0.0, mut out)
+    assert out.len() == 1 && out[0].line.is_none() && out[0].file == "."
+}
+
+test "budget intro counts characters and recognizes examples" {
+    let s = std.text.repeat("я", 500)
+    let out: Vec<Finding> = []
+    for tail in ["", " `run`", " src/main", " $$ run", " README.md."] {
+        budget([budget_doc("a", "$s$tail")], 999, 0.25, mut out)
+    }
+    assert out.is_empty()
+    budget([budget_doc("a", "# Title\n\n${s}я")], 999, 0.25, mut out)
+    assert out.len() == 1 && out[0].line == .Some(3)
+}
+
+test "budget duplicates normalized threshold, source ties and self exclusion" {
+    let short = std.text.repeat("я", 59)
+    let a = std.text.repeat("А", 58)
+    let b = std.text.repeat("а", 58)
+    let x = std.text.repeat("x", 60)
+    let source = "$a я\n\n$a я"
+    let docs: Vec<Doc> = [budget_doc("README.md", source), budget_doc("B", x),
+        budget_doc("C", "$short\n\n$x\n\n$b  \t Я\n\n${x}1\n\n${x}2")]
+    let out: Vec<Finding> = []
+    budget(docs, 999, 0.26, mut out)
+    assert out.is_empty()
+    budget(docs, 999, 0.25, mut out)
+    assert out.len() == 1 && out[0].target == "README.md"
+    assert out[0].line == .Some(5) && out[0].message.contains("25%")
+    out.clear()
+    budget([budget_doc("a", short), budget_doc("b", short)], 999, 0.0, mut out)
+    assert out.is_empty()
+}

@@ -1,0 +1,124 @@
+namespace llmslint
+
+priv fn md_run(s: str, i: u64) -> u64 {
+    let j = i + 1
+    while j < s.len() && s.byte(j) == s.byte(i) { j += 1 }
+    j
+}
+
+// Delimiters are ASCII. Only slice at their boundaries, never mid-codepoint.
+priv fn md_spans(s: str, line: u64, mut events: Vec<Event>) {
+    let i: u64 = 0
+    let label = false
+    while i < s.len() {
+        if s.byte(i) == '`' {
+            let start = md_run(s, i)
+            let end = s.find_from(s[i..start], start) ?? s.len()
+            if end < s.len() {
+                events.push(Event { kind: "inline", text: s[start..end].trim(), line })
+                i = end + (start - i)
+            } else {
+                i = start
+            }
+            continue
+        }
+        if s.byte(i) == '[' { label = true }
+        if label && s.byte(i) == ']' && i + 1 < s.len() && s.byte(i + 1) == '(' {
+            label = false
+            let start = i + 2
+            let end = start
+            let depth: u64 = 1
+            while end < s.len() {
+                if s.byte(end) == '(' { depth += 1 }
+                if s.byte(end) == ')' {
+                    depth -= 1
+                    if depth == 0 { break }
+                }
+                end += 1
+            }
+            if depth == 0 {
+                let target = s[start..end].trim()
+                let title = target.find(" \"") ?? target.len()
+                events.push(Event { kind: "link", text: target[0..title].trim(), line })
+                i = end
+            }
+        }
+        i += 1
+    }
+}
+
+priv fn md_flush(mut blocks: Vec<Block>, mut paragraph: str, line: u64) {
+    if !paragraph.is_empty() {
+        blocks.push(Block { text: std.mem.take(mut paragraph), line })
+    }
+}
+
+pub fn parse_doc(file: str, data: Vec<u8>) -> Doc {
+    let doc = Doc { file: file.clone(), tokens: data.len() / 4 }
+    let text = std.text.from_utf8_lossy(data)
+    let line: u64 = 0
+    let first: u64 = 0
+    let paragraph = ""
+    let fence = ""
+    let commands = false
+    let more = false
+    for raw in text.lines() {
+        line += 1
+        let s = raw.trim()
+        if !fence.is_empty() {
+            if s.starts_with(fence) && md_run(s, 0) == s.len() {
+                fence = ""
+                more = false
+            } else if commands && !s.is_empty() {
+                let kind = if more { "more" } else { "command" }
+                doc.events.push(Event { kind, text: s.clone(), line })
+                more = s.ends_with("\\")
+            } else {
+                more = false
+            }
+            continue
+        }
+        if s.starts_with("```") || s.starts_with("~~~") {
+            md_flush(mut doc.blocks, mut paragraph, first)
+            let n = md_run(s, 0)
+            fence = s[0..n].clone()
+            let info = s[n..s.len()].split_whitespace()
+            let lang = info.get_cloned(0) ?? ""
+            commands = lang == "bash" || lang == "sh" || lang == "shell" || lang == "zsh" || lang == "console"
+            continue
+        }
+        md_spans(s, line, mut doc.events)
+        if s.is_empty() || s.starts_with("#") {
+            md_flush(mut doc.blocks, mut paragraph, first)
+        } else {
+            if paragraph.is_empty() { first = line } else { paragraph.push("\n") }
+            paragraph.push(s)
+        }
+    }
+    md_flush(mut doc.blocks, mut paragraph, first)
+    doc
+}
+
+test "markdown physical command lines and fence isolation" {
+    for lang in ["bash", "sh", "shell", "zsh", "console"] {
+        let data = std.bytes.of_str("```rust\n[x](ignored)\n```\n~~~$lang\r\n$$ cli run \\\r\n  --old=1\r\n~~~")
+        let doc = parse_doc("a", data)
+        assert doc.events.len() == 2
+        assert doc.events[0].kind == "command" && doc.events[0].line == 5
+        assert doc.events[0].text.ends_with("\\")
+        assert doc.events[1].kind == "more" && doc.events[1].line == 6
+        assert doc.blocks.is_empty()
+    }
+}
+
+test "markdown spans and malformed input" {
+    let data = std.bytes.of_str("# Заголовок\n\n`[a](b)` [файл](я(1).md)\n`broken\n")
+    data.push(255)
+    let doc = parse_doc("b", data)
+    assert doc.tokens == data.len() / 4
+    assert doc.events.len() == 2
+    assert doc.events[0].kind == "inline" && doc.events[0].line == 3
+    assert doc.events[1].text == "я(1).md"
+    assert doc.blocks.len() == 1 && doc.blocks[0].line == 3
+    assert doc.blocks[0].text.ends_with("�")
+}

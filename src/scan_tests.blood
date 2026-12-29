@@ -1,0 +1,62 @@
+namespace llmslint
+
+test "scan default and explicit documents" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("repo/sub")?
+        for path in ["AGENTS.md", "README.md", "sub/README.md", "sub/SKILL.md", "llms.txt", "llms-full.txt", "sub/AGENTS.md"] {
+            std.sys.write_text("repo/$path", "")?
+        }
+        let idx = scan("repo", "")?
+        assert idx.files == 7
+        assert scan("repo", "*.md")?.docs == ["README.md", "AGENTS.md"]
+        assert scan("repo", "**/AGENTS.md")?.docs.len() == 2
+        assert idx.docs == ["README.md", "AGENTS.md", "llms-full.txt", "llms.txt", "sub/AGENTS.md", "sub/SKILL.md"]
+        assert scan("repo", "AGENTS.md,**/AGENTS.md")?.docs == ["AGENTS.md", "sub/AGENTS.md"]
+        assert scan("repo", "sub/*.md,llms.txt")?.docs.len() == 4
+    }
+}
+
+test "scan ignores nested rules and prunes excluded directories" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("repo/sub")?
+        for dir in [".git", "node_modules", "target", "dist", "build", ".venv"] {
+            std.sys.Fs.make_dir_all("repo/excludes/$dir")?
+            std.sys.write_text("repo/excludes/$dir/AGENTS.md", "")?
+        }
+        std.sys.write_text("repo/.gitignore", "*.rs\n")?
+        std.sys.write_text("repo/sub/.gitignore", "AGENTS.md\n!keep.rs\n")?
+        std.sys.write_text("repo/sub/keep.rs", "kept")?
+        std.sys.write_text("repo/sub/drop.rs", "dropped")?
+        std.sys.write_text("repo/sub/AGENTS.md", "")?
+        std.sys.write_text("repo/AGENTS.md", "")?
+        let idx = scan("repo", "AGENTS.md,**/AGENTS.md")?
+        assert idx.docs == ["AGENTS.md"]
+        assert idx.files == 4
+        assert idx.words.contains("kept")
+        assert !idx.words.contains("dropped")
+    }
+}
+
+test "scan static indexes exclude prose and binary data" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("repo/apps/local")?
+        std.sys.write_text("repo/package.blood", "Package { name: \"bloodapp\" }")?
+        std.sys.write_text("repo/Cargo.toml", "[package]\nname = 'rustapp'\n[[bin]]\nname=\"other\"")?
+        std.sys.write_text("repo/package.json", "{\"name\":\"npmapp\",\"bin\":{\"tool\":\"file.js\"}}")?
+        std.sys.write_text("repo/README.md", "ghost() \"--fake\"")?
+        std.sys.write_text("repo/data.py", "binary\0junk")?
+        std.sys.write_text("repo/src.rs", "fn parse_new() { \"run\"; \"--safe\"; }")?
+        let idx = scan("repo", "")?
+        for bin in ["bloodapp", "rustapp", "other", "npmapp", "tool", "local"] { assert idx.bins.contains(bin) }
+        assert idx.paths.contains("apps/local")
+        assert idx.paths.contains("src.rs")
+        assert idx.words.contains("parse_new")
+        assert !idx.words.contains("parse")
+        assert !idx.words.contains("ghost")
+        assert !idx.words.contains("binary")
+        assert idx.literals.contains("run")
+        assert idx.literals.contains("--safe")
+        assert !idx.literals.contains("--fake")
+        assert !scan("repo", "src.rs")?.words.contains("parse_new")
+    }
+}
