@@ -1,21 +1,19 @@
 # llms-lint
 
-Проверяет документацию по локальным исходникам и показывает, сколько контекста занимают повторы. Работает без сети. Нужен только нативный бинарник и системная libc на Linux. Python 3 используется только в интеграционных тестах.
+Check developer and AI agent documentation against a local checkout. **llms-lint** flags missing paths, outdated CLI examples, and unknown code symbols. It also estimates token usage and finds paragraphs repeated across documents.
 
-## Сборка и запуск
+Written in Blood. Runs offline as a single native executable. On Linux, it needs only the system C library.
 
-Проверено на Linux arm64 с anomalyco/blood 0.0.26 (#be87d287). Для сборки нужен Clang 16+. Если Blood предупреждает об ошибке векторизации Clang 23.1.5, выберите исправленный компилятор через BLOOD_CC.
+## Build and run
+
+From the project root, build with anomalyco/blood and Clang 16 or newer. Tested with Blood 0.0.26 (be87d287) on Linux arm64. If Blood warns about the Clang 23.1.5 vectorization bug, set BLOOD_CC to a patched compiler.
 
 ```sh
 blood build -o llms-lint
 ./llms-lint .
-./llms-lint --json .
-./llms-lint --strict --docs 'README.md,openspec/**/*.md'
 ```
 
-Позиционный аргумент задаёт корень (по умолчанию текущий каталог). Проверяются корневые README.md, AGENTS.md, llms.txt и llms-full.txt, а также все вложенные AGENTS.md и SKILL.md. Учитываются .gitignore и исключения .git, node_modules, target, dist, build, .venv. Флаг `--docs` заменяет выбор списком масок через запятую.
-
-По умолчанию процессы не запускаются. Повторяемый `--bin name=cmd` добавляет справку доверенной программы к статическому индексу. Указывайте имя или путь к одному исполняемому файлу без аргументов. Он получит только `--help` без shell, с таймаутом 5 секунд. Не запускайте так недоверенный код: сама программа не изолирована.
+Example findings:
 
 ```text
 README.md:5  [dead-path]  old.md (Path not found relative to document or repository root)
@@ -23,17 +21,63 @@ README.md:8  [dead-flag]  --old (Unknown flag for atlas)
 README.md:10  [dead-symbol]  Mod::parse (Identifier not found in source)
 ```
 
-Код 0 означает отсутствие ошибок, 1 означает ошибки либо предупреждения с `--strict`, 2 означает ошибку параметров, доступа или запуска справки. Для CI используйте `--json`. Цвет отключается через `--no-color` или NO_COLOR. Справка и версия: `--help` и `--version`.
+## Choose what to check
 
-## Как читать результаты
+Pass a repository directory as the positional argument. It defaults to the current directory. By default, llms-lint checks:
 
-- **dead-path**: цель не найдена рядом с документом или в корне. Относительные сокращения, ветки Git и будущие результаты сборки могут выглядеть как несуществующие файлы.
-- **dead-flag**: первый аргумент без дефиса или флаг локальной команды не найден среди строковых литералов или в её справке. Имена берутся из манифестов Blood, Cargo, npm и каталогов apps. Общий индекс может принять чужой флаг, а динамически созданный пропустить.
-- **dead-symbol**: последний идентификатор не встречается в исходниках. Это текстовый поиск, не проверка экспорта или типов. Упоминание в комментарии тоже считается. Парсер Markdown построчный, не полный CommonMark.
-- **bloat**: сумма целых частей от деления байтов каждого документа на 4 выше `--max-tokens` (12000) либо вступление длиннее 500 символов без примера. Это est. tokens, не токенизация конкретной модели.
-- **dup**: доля абзацев от 60 символов, повторяющих один предыдущий документ, достигает `--dup-threshold` (0.25). Регистр и пробельные различия игнорируются. Сначала сравнивается корневой README, затем документы по пути. Доля абзацев не равна доле токенов.
+- README.md, AGENTS.md, llms.txt, and llms-full.txt at the repository root
+- AGENTS.md and SKILL.md at any depth
 
-## Проверка
+The scan respects .gitignore and skips .git, node_modules, target, dist, build, and .venv directories. Use `--docs` to **replace** the defaults with a comma-separated list of paths or globs. Quote the list so your shell passes it through unchanged.
+
+```sh
+./llms-lint --strict --docs 'README.md,openspec/**/*.md'
+./llms-lint --max-tokens 8000 --dup-threshold 0.30 .
+```
+
+By default, llms-lint never runs the commands it reads. To supplement the static index, pass `--bin name=cmd` once per trusted executable. For example:
+
+```sh
+./llms-lint --bin llms-lint=./llms-lint .
+```
+
+The value after the equals sign must be a single executable name or path, without arguments. llms-lint runs it directly with `--help` and a five-second timeout. **Only use trusted programs.** There is no shell, but the child process is not sandboxed.
+
+## Interpret findings
+
+| Rule | Severity | What it means |
+| --- | --- | --- |
+| dead-path | Error | The target exists neither relative to the document nor at the repository root. |
+| dead-flag | Error | A local command uses an unrecognized flag or subcommand. |
+| dead-symbol | Error | The final identifier in a code reference does not appear in the source index. |
+| bloat | Warning | The total exceeds `--max-tokens` (default 12000), or an introduction exceeds 500 characters without a path, command, or inline code. |
+| dup | Warning | The fraction of eligible paragraphs repeated from one earlier document reaches `--dup-threshold` (default 0.25). |
+
+**Token estimates.** The report labels estimates as *est. tokens*. It divides each document's byte count by four, rounds down, then sums the results. This is not a model-specific tokenizer.
+
+**Duplication.** The root README comes first, followed by other documents in path order. The comparison lowercases text, collapses whitespace, and considers only paragraphs of at least 60 characters. A 25% match means one quarter of eligible paragraphs, not one quarter of tokens.
+
+**Limitations.** The parser reads Markdown line by line. It can miss multiline links and commands after shell operators. Git branches, abbreviated paths, and future build outputs can look like missing files. Command names come from Blood, Cargo, and npm manifests, directories under apps, and explicit `--bin` entries. The shared source index can match another program's flag or miss dynamically generated flags. Symbol checks match words, including comments, without resolving types or exports.
+
+## Use in CI
+
+```sh
+./llms-lint --json --strict .
+```
+
+A completed scan writes one JSON object to stdout. Check **docs_checked** as well as the exit code: a pattern matching no documents can produce a clean report.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | No errors and, in strict mode, no warnings. |
+| 1 | At least one error, or a warning with `--strict`. |
+| 2 | Invalid arguments, a filesystem error, or a failed help command. |
+
+Use `--no-color` or set NO_COLOR for plain text. Run `--help` for options or `--version` for the installed version.
+
+## Test
+
+Python 3 is only needed for the integration and smoke test scripts.
 
 ```sh
 blood test
@@ -44,4 +88,6 @@ python3 tests/integration.py
 python3 tests/smoke.py .
 ```
 
-Вместо точки для smoke-теста можно указать другой репозиторий. Он проверяет формат и счётчики, а не требует чистой документации. [Инструкция для агента](skills/llms-lint/SKILL.md).
+Pass another repository to the smoke test to check report consistency without requiring clean documentation.
+
+[Pre-commit instructions for AI agents (in Russian)](skills/llms-lint/SKILL.md)
