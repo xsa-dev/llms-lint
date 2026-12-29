@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" width="112" height="112" alt="llms-lint logo">
+</p>
+
 # llms-lint
 
 Check developer and AI agent documentation against a local checkout. **llms-lint** flags missing paths, outdated CLI examples, and unknown code symbols. It also estimates token usage and finds paragraphs repeated across documents.
