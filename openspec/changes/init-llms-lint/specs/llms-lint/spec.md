@@ -2,99 +2,99 @@
 
 ## Purpose
 
-Позволить разработчикам и агентам находить устаревшие инструкции и лишний расход контекста в локальной документации до коммита.
+Help developers and agents spot outdated instructions and unnecessary context usage in local documentation before committing.
 
 ## ADDED Requirements
 
-### Requirement: Выбор документов
-Утилита SHALL принимать один корень PATH (по умолчанию текущий каталог), учитывать .gitignore и исключать каталоги .git, node_modules, target, dist, build и .venv. По умолчанию выбираются корневые README.md, AGENTS.md, llms.txt, llms-full.txt и все AGENTS.md и SKILL.md на любой глубине. Параметр `--docs` заменяет выбор списком путей или glob через запятую относительно корня.
+### Requirement: Document selection
+The utility SHALL accept a single root PATH (defaulting to the current directory), respect .gitignore, and exclude the directories .git, node_modules, target, dist, build, and .venv. By default, it selects README.md, AGENTS.md, llms.txt, and llms-full.txt at the root and all AGENTS.md and SKILL.md files at any depth. The `--docs` option replaces this selection with a comma-separated list of paths or glob patterns relative to the root.
 
-#### Scenario: Пересечение масок
-- **WHEN** корневой AGENTS.md совпал с двумя масками, а вложенный исключён через .gitignore
-- **THEN** проверяется только корневой файл и только один раз
+#### Scenario: Overlapping patterns
+- **WHEN** the root AGENTS.md matches two patterns and .gitignore excludes a nested AGENTS.md
+- **THEN** only the root file is checked, and only once
 
-#### Scenario: Явный список
-- **WHEN** задано `--docs 'notes/*.md,guide.txt'`
-- **THEN** корневой README.md не проверяется, совпавшие разрешённые документы проверяются
+#### Scenario: Explicit list
+- **WHEN** `--docs 'notes/*.md,guide.txt'` is specified
+- **THEN** the root README.md is skipped and all matching documents that are not excluded are checked
 
-### Requirement: Локальные пути
-Утилита SHALL выдавать ошибку dead-path для отсутствующей цели Markdown-ссылки или похожего на путь фрагмента инлайн-кода (слеш или известное расширение). После удаления запроса и якоря достаточно существования относительно каталога документа или корня. Пути с подстановками, URL, mailto и чистые якоря исключаются.
+### Requirement: Local paths
+The utility SHALL report a dead-path error for a missing target of a Markdown link or a path-like inline code snippet (one containing a slash or a known extension). After stripping the query string and fragment, it is sufficient for the target to exist relative to either the document's directory or the root. Paths containing placeholders or wildcards, URLs, mailto links, and fragment-only links are excluded.
 
-#### Scenario: Два основания поиска
-- **WHEN** на строке 4 вложенного документа ссылка ведёт к отсутствующему файлу old.md?x=1#top, а соседние ссылки ведут к существующим файлам в корне и рядом с документом
-- **THEN** единственная ошибка dead-path указывает на old.md и строку 4
+#### Scenario: Two base directories
+- **WHEN** a link on line 4 of a nested document points to the missing file old.md?x=1#top and nearby links point to existing files at the root and alongside the document
+- **THEN** the only dead-path error identifies old.md and line 4
 
-#### Scenario: Исключения
-- **WHEN** документ содержит только ссылки HTTP, HTTPS, mailto, якорь и шаблоны с <path>, звёздочкой или фигурными скобками
-- **THEN** находок нет
+#### Scenario: Exclusions
+- **WHEN** a document contains only HTTP, HTTPS, and mailto links, a fragment-only link, and templates containing <path>, an asterisk, or curly braces
+- **THEN** there are no findings
 
-### Requirement: Проверка команд
-Утилита SHALL проверять инлайн-команды и ограждённые блоки bash, sh, shell, zsh, console для имён из манифестов, apps/* и `--bin`. Неизвестный первый аргумент без дефиса или неизвестный короткий либо длинный флаг порождает ошибку dead-flag. Источник истины по умолчанию: строковые литералы исходников. Стандартные `--help`, `-h`, `--version`, `-V` пропускаются.
+### Requirement: Command checks
+The utility SHALL check inline commands and fenced bash, sh, shell, zsh, and console blocks for command names from manifests, apps/*, and `--bin`. An unknown first non-option argument or an unknown short or long flag triggers a dead-flag error. String literals in the source code are the default source of truth. The standard flags `--help`, `-h`, `--version`, and `-V` are skipped.
 
-#### Scenario: Перенос команды
-- **WHEN** команда с приглашением $ на строке 7 содержит известную подкоманду и продолжается после обратного слеша на строке 8 неизвестным флагом --old=1
-- **THEN** одна ошибка на строке 8 называет флаг --old без значения
+#### Scenario: Command continuation
+- **WHEN** a command with a $ prompt on line 7 contains a known subcommand and continues after a backslash on line 8 with the unknown flag --old=1
+- **THEN** a single error on line 8 names the flag --old without its value
 
-#### Scenario: Подкоманда и короткий флаг
-- **WHEN** локальная команда содержит неизвестную подкоманду и неизвестный короткий флаг, а чужая команда содержит те же аргументы
-- **THEN** выдаются две ошибки только для локальной команды
+#### Scenario: Subcommand and short flag
+- **WHEN** a local command contains an unknown subcommand and an unknown short flag and an external command contains the same arguments
+- **THEN** two errors are reported for the local command only
 
-### Requirement: Явный запуск справки
-Утилита SHALL работать без сети и без запуска программ по умолчанию. Каждый явно переданный `--bin name=cmd` добавляет локальное имя и дополняет его индекс флагов и подкоманд результатом запуска cmd с аргументом `--help`. Текст документа не исполняется.
+### Requirement: Explicit help invocation
+The utility SHALL operate without network access and without running programs by default. Each explicitly supplied `--bin name=cmd` adds a local command name and supplements its index of flags and subcommands with the output of running cmd with the `--help` argument. Document text is never executed.
 
-#### Scenario: Две программы
-- **WHEN** указаны два разных имени и только первая справка содержит дополнительный флаг, отсутствующий в исходниках
-- **THEN** флаг допустим только для первого имени, статически известные флаги остаются допустимыми
+#### Scenario: Two programs
+- **WHEN** two different names are specified and only the first program's help output lists an additional flag absent from the source code
+- **THEN** the flag is valid only for the first name and statically known flags remain valid
 
-### Requirement: Проверка символов
-Утилита SHALL выдавать ошибку dead-symbol, если последний идентификатор инлайн-ссылки вида ident(...), Mod::ident или pkg.ident отсутствует как отдельное слово исходного кода. Числа, URL, пути, команды и примеры foo() и bar() исключаются.
+### Requirement: Symbol checks
+The utility SHALL report a dead-symbol error if the final identifier in an inline reference of the form ident(...), Mod::ident, or pkg.ident does not appear as a whole word in the source code. Numbers, URLs, paths, commands, and the examples foo() and bar() are excluded.
 
-#### Scenario: Совпадение по границам
-- **WHEN** в исходниках есть только parse_new, а на строке 9 в инлайн-коде упомянуты Mod::parse и pkg.parse_new
-- **THEN** только Mod::parse вызывает dead-symbol на строке 9
+#### Scenario: Word boundary matching
+- **WHEN** the source code contains only parse_new and inline code on line 9 mentions Mod::parse and pkg.parse_new
+- **THEN** only Mod::parse triggers dead-symbol on line 9
 
-### Requirement: Бюджет и вступление
-Утилита SHALL оценивать каждый документ как целую часть от числа байтов, делённого на 4, и обозначать оценку в тексте как est. tokens. Сумма выше `--max-tokens` (по умолчанию 12000) даёт одно предупреждение bloat. Отдельное bloat выдаётся для первого вводного абзаца длиннее 500 символов без пути, команды или кода в бэктиках.
+### Requirement: Token budget and introduction
+The utility SHALL estimate each document's token count by dividing its byte count by 4 and rounding down, and label the estimate as est. tokens in text output. A total above `--max-tokens` (default 12000) triggers one bloat warning. A separate bloat warning is issued if the first introductory paragraph exceeds 500 characters and contains no path, command, or code in backticks.
 
-#### Scenario: Граница бюджета
-- **WHEN** два файла по 203 байта проверяются с лимитом 100, затем 99
-- **THEN** сумма равна 100, превышение возникает только во втором запуске
+#### Scenario: Budget boundary
+- **WHEN** two files of 203 bytes each are checked with a limit of 100 and then 99
+- **THEN** the total is 100 and only the second run exceeds the limit
 
-#### Scenario: Длинная проза
-- **WHEN** после заголовка со строки 3 начинается вступление из 501 символа без примеров
-- **THEN** предупреждение указывает на строку 3, при добавлении инлайн-кода оно исчезает
+#### Scenario: Long prose
+- **WHEN** a 501-character introduction without examples begins on line 3 after a heading
+- **THEN** the warning points to line 3 and disappears when inline code is added
 
-### Requirement: Междокументные повторы
-Утилита SHALL сравнивать абзацы после обрезки краёв, схлопывания пробелов и приведения к нижнему регистру. Для каждого документа доля равна числу подходящих абзацев, встречающихся в конкретном более раннем документе, делённому на число подходящих абзацев текущего. Учитываются блоки от 60 символов. При положительной доле не ниже `--dup-threshold` (по умолчанию 0.25) выдаётся предупреждение dup для лучшего совпадения.
+### Requirement: Cross-document duplication
+The utility SHALL compare paragraphs after trimming leading and trailing whitespace, collapsing whitespace, and converting text to lowercase. For each document, the ratio is the number of eligible paragraphs that also appear in a particular earlier document divided by the number of eligible paragraphs in the current document. Only blocks of at least 60 characters qualify. If the ratio is positive and at least `--dup-threshold` (default 0.25), a dup warning is issued for the best match.
 
-#### Scenario: Четверть абзацев повторяется
-- **WHEN** из четырёх подходящих абзацев AGENTS.md один повторяет README.md с отличиями регистра и пробелов
-- **THEN** dup указывает первую строку повтора, README.md и 25%, при пороге 0.26 предупреждения нет
+#### Scenario: A quarter of the paragraphs are duplicates
+- **WHEN** one of four eligible paragraphs in AGENTS.md repeats a paragraph from README.md with differences in case and whitespace
+- **THEN** dup reports the first line of the duplicate, README.md, and 25%, but no warning is issued at a threshold of 0.26
 
-#### Scenario: Нет подходящих блоков
-- **WHEN** все абзацы короче 60 символов и порог равен нулю
-- **THEN** предупреждения dup нет
+#### Scenario: No eligible blocks
+- **WHEN** all paragraphs are shorter than 60 characters and the threshold is zero
+- **THEN** no dup warning is issued
 
-### Requirement: Формат отчёта
-Утилита SHALL выводить компактные строки с файлом, номером строки от 1, правилом, целью и пояснением, затем число документов, файлов, время в мс и код выхода. `--no-color` или NO_COLOR отключают ANSI. При `--json` stdout содержит ровно один JSON-объект без ANSI. Одна находка с данным файлом, строкой, правилом и целью выводится один раз.
+### Requirement: Report format
+The utility SHALL print compact lines containing the file, 1-based line number, rule, target, and explanation, followed by the document and file counts, elapsed time in milliseconds, and exit code. Either `--no-color` or NO_COLOR disables ANSI escape sequences. With `--json`, stdout contains exactly one JSON object without ANSI escape sequences. Each unique combination of file, line, rule, and target is reported only once.
 
-#### Scenario: Контракт CI
-- **WHEN** запуск с `--json` находит повтор одной ошибки на одной строке
-- **THEN** объект содержит version, root, docs_checked, files_indexed, elapsed_ms, summary и findings
-- **AND** summary содержит errors=1, warnings и est_tokens_total, а единственный элемент findings содержит file, line, rule, severity (error или warn), target и message
-- **AND** для суммарного превышения бюджета используются file равный точке и line равный null
+#### Scenario: CI contract
+- **WHEN** a run with `--json` finds the same error more than once on the same line
+- **THEN** the object contains version, root, docs_checked, files_indexed, elapsed_ms, summary, and findings
+- **AND** summary contains errors=1, warnings, and est_tokens_total, and the sole entry in findings contains file, line, rule, severity (error or warn), target, and message
+- **AND** when the total exceeds the budget, file is a single period and line is null
 
-#### Scenario: Повреждённая разметка
-- **WHEN** в документе встречаются невалидные байты UTF-8 и незакрытые бэктики
-- **THEN** процесс не падает, остальные документы проверяются, JSON остаётся валидным
+#### Scenario: Malformed markup
+- **WHEN** a document contains invalid UTF-8 bytes and unclosed backticks
+- **THEN** the process does not crash, the remaining documents are checked, and the JSON remains valid
 
-### Requirement: Коды завершения
-Утилита SHALL возвращать 0 при отсутствии ошибок, 1 при ошибках правил или предупреждениях с `--strict` и 2 при ошибке аргументов либо недоступном корне. `--help` и `--version` выводят справку и версию соответственно с кодом 0 без обхода файлов.
+### Requirement: Exit codes
+The utility SHALL return 0 if there are no errors, 1 for rule errors or warnings with `--strict`, and 2 for invalid arguments or an inaccessible root. `--help` and `--version` print help and version information respectively and exit with code 0 without traversing files.
 
-#### Scenario: Строгий режим
-- **WHEN** найдены только предупреждения
-- **THEN** обычный запуск возвращает 0, строгий возвращает 1 без изменения severity
+#### Scenario: Strict mode
+- **WHEN** only warnings are found
+- **THEN** a normal run returns 0 and a strict run returns 1 without changing severity
 
-#### Scenario: Неверный ввод
-- **WHEN** переданы отрицательный бюджет, нечисловой порог, порог вне [0,1], некорректный --bin или недоступный корень
-- **THEN** возвращается 2 с диагностикой в stderr
+#### Scenario: Invalid input
+- **WHEN** a negative budget, a nonnumeric threshold, a threshold outside [0,1], an invalid --bin argument, or an inaccessible root is supplied
+- **THEN** the utility returns 2 with a diagnostic on stderr

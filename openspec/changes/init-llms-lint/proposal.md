@@ -2,23 +2,23 @@
 
 ## Why
 
-Устаревшие пути, команды и имена функций заставляют разработчиков и агентов проверять документацию вручную. Повторы занимают место в контексте, но обычная проверка ссылок их не показывает.
+Outdated paths, commands and function names force developers and agents to check documentation manually. Repeated content takes up context space, but ordinary link checks do not flag it.
 
 ## What Changes
 
-- Добавить автономный нативный llms-lint для локального запуска и CI.
-- Проверять пути, интерфейс локальных команд и ссылки на символы по файлам репозитория. Получать справку только у явно заданных программ.
-- Показывать оценку токенов, повторы и длинные вступления без примеров.
-- Выдавать текст или JSON с координатами находок и различать ошибки проверки и запуска.
+- Add a standalone native llms-lint binary for local use and CI.
+- Check paths, local command interfaces and symbol references against repository files. Request help only from explicitly specified programs.
+- Show estimated token counts, duplicated content and long introductions without examples.
+- Output text or JSON with finding locations and distinguish lint failures from startup errors.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `llms-lint`: проверка документации относительно локального репозитория и оценка затрат контекста за один запуск.
+- `llms-lint`: check documentation against the local repository and estimate context costs in a single run.
 
 ### Modified Capabilities
 
 ## Impact
 
-Новый проект на Blood. Потребуются пакет, тестовые репозитории, инструкция для агентов и README. Сеть, внешние токенизаторы и автоматические исправления не нужны.
+This new Blood project needs a package, test repositories, instructions for agents and a README. It does not need network access, external tokenizers or automatic fixes.
