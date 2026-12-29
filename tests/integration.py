@@ -91,6 +91,15 @@ class Integration(unittest.TestCase):
             with self.subTest(args=args):
                 self.invoke(2, *args)
 
+    def test_docs_validation(self):
+        (self.root / 'README.md').write_text('[missing](gone.md)')
+        for value in ('--strict', '-x', ',', ' , ', 'README.md,', ',README.md',
+                      'README.md, ,notes.md', 'README.md, --strict'):
+            with self.subTest(value=value):
+                self.assertEqual(self.invoke(2, '--json', '--docs', value), '')
+        self.assertEqual(self.report(1, '--docs', ' README.md , notes.md ')['docs_checked'], 1)
+        self.assertEqual(self.report(0, '--docs', 'notes/*.md')['docs_checked'], 0)
+
     def test_selection(self):
         self.fixture('good')
         for folder in ('.git', 'node_modules', 'target', 'dist', 'build', '.venv', 'notes'):

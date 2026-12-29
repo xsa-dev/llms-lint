@@ -75,8 +75,14 @@ pub fn main() -> u8 {
         if !(threshold >= 0.0 && threshold <= 1.0) {
             return invalid("--dup-threshold must be in [0,1]")
         }
-        if opts.docs is .Some(globs) && globs.trim().is_empty() {
-            return invalid("empty --docs")
+        if opts.docs is .Some(globs) {
+            if globs.is_empty() { return invalid("empty --docs") }
+            for part in globs.split(",") {
+                let mask = part.trim()
+                if mask.is_empty() || mask.starts_with("-") {
+                    return invalid("--docs expects nonempty patterns, not flags. Prefix dash-leading paths with ./")
+                }
+            }
         }
         let start = std.sys.Clock.now()
         let idx = scan(root, opts.docs ?? "") catch {

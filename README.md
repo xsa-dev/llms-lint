@@ -28,7 +28,7 @@ Pass a repository directory as the positional argument. It defaults to the curre
 - README.md, AGENTS.md, llms.txt, and llms-full.txt at the repository root
 - AGENTS.md and SKILL.md at any depth
 
-The scan respects .gitignore and skips .git, node_modules, target, dist, build, and .venv directories. Use `--docs` to **replace** the defaults with a comma-separated list of paths or globs. Quote the list so your shell passes it through unchanged.
+The scan respects .gitignore and skips .git, node_modules, target, dist, build, and .venv directories. Use `--docs` to **replace** the defaults with a comma-separated list of paths or globs. Quote the list so your shell passes it through unchanged. Empty entries and patterns starting with a dash are rejected. Prefix a dash-leading filename with ./ to treat it as a path.
 
 ```sh
 ./llms-lint --strict --docs 'README.md,openspec/**/*.md'
@@ -91,3 +91,7 @@ python3 tests/smoke.py .
 Pass another repository to the smoke test to check report consistency without requiring clean documentation.
 
 [Pre-commit instructions for AI agents](skills/llms-lint/SKILL.md)
+
+## License
+
+[MIT](LICENSE)
